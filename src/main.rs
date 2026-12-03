@@ -127,7 +127,6 @@ struct Context<'a> {
     top_repos: TopRepos<'a>,
     issue_and_pr_stats: IssueAndPrStats,
     top_languages: Vec<(String, String)>,
-    top_artists: Vec<String>,
     generated_at: String,
 }
 
@@ -284,8 +283,6 @@ async fn main() -> Result<()> {
     tracing::debug!("{top_recent_languages:#?}");
     let issue_and_pr_stats = issue_and_pr_stats(&client).await?;
     tracing::debug!("{issue_and_pr_stats:#?}");
-    let top_artists = top_artists().await?;
-    tracing::debug!("{top_artists:#?}");
 
     let mut tt = TinyTemplate::new();
     tt.add_template("readme", README_TEMPLATE)?;
@@ -299,7 +296,6 @@ async fn main() -> Result<()> {
         top_repos,
         issue_and_pr_stats,
         top_languages: language_pairs_for_template(top_recent_languages, top_all_time_languages),
-        top_artists,
         generated_at: Utc::now().format("%Y-%m-%d %H:%M UTC").to_string(),
     };
 
@@ -911,41 +907,6 @@ fn language_pairs_for_template(
         .collect()
 }
 
-async fn top_artists() -> Result<Vec<String>> {
-    if !should_get("top_artists") {
-        tracing::info!("Skipping top artists");
-        return Ok(vec![]);
-    }
-    tracing::info!("Getting top artists from last.fm");
-    let api_key = env::var("LAST_FM_API_KEY")
-        .expect("You must set the LAST_FM_API_KEY env var when running this program");
-    let mut client = lastfm_rs::Client::new(&api_key);
-    let artists = client
-        .top_artists("autarch")
-        .await
-        .within_period(lastfm_rs::user::top_artists::Period::SevenDays)
-        .with_limit(10)
-        .send()
-        .await?
-        .artists;
-    tracing::debug!("{artists:#?}");
-    Ok(artists
-        .iter()
-        .sorted_by_key(|a| a.name.to_lowercase())
-        .map(|a| {
-            if a.mbid.is_empty() {
-                format!(
-                    "[{}](https://musicbrainz.org/search?query={}&type=artist&method=indexed)",
-                    a.name,
-                    urlencoding::encode(&a.name),
-                )
-            } else {
-                format!("[{}](https://musicbrainz.org/artist/{})", a.name, a.mbid)
-            }
-        })
-        .collect())
-}
-
 fn should_get(what: &str) -> bool {
     let only = env::var("PROFILE_GENERATOR_ONLY").unwrap_or_default();
     if only.is_empty() {
@@ -1039,10 +1000,5 @@ This excludes archived, disabled, empty, and private repos.
 |-----------------------|-------------------------|
 {{ for pair in top_languages -}}
 | {pair.0}              | {pair.1}                |
-{{ endfor }}
-
-## Top Artists for the Past Week
-{{ for artist in top_artists -}}
-* {artist}
 {{ endfor }}
 ";
